@@ -34,6 +34,7 @@ function discoveryDocument(): WorkspaceDocument {
     spaceId: "space-work",
     color: "#5577dd",
     tags: ["tag-focus"],
+    archivedAt: null,
     order: 0,
   });
   document.projects.push({

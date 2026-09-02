@@ -104,6 +104,8 @@ export type WorkspaceChange =
   | { type: "deleteSpace"; id: EntityId; moveToSpaceId: EntityId; confirmation: string }
   | { type: "createArea"; title: string; spaceId: EntityId; color?: string; tags?: EntityId[] }
   | { type: "updateArea"; id: EntityId; changes: AreaChanges }
+  | { type: "archiveArea"; id: EntityId }
+  | { type: "restoreArea"; id: EntityId }
   | { type: "reorderAreas"; orderedIds: EntityId[] }
   | { type: "removeArea"; id: EntityId; confirmation: string }
   | {
@@ -520,6 +522,7 @@ export function createWorkspace(
   document.captureReceipts = Array.isArray(document.captureReceipts)
     ? document.captureReceipts
     : [];
+  for (const area of document.areas) area.archivedAt ??= null;
   const undoEntries = new Map<string, UndoEntry>();
 
   function reject(errors: string[]): WorkspaceChangeResult {
@@ -842,6 +845,27 @@ export function createWorkspace(
     ];
   }
 
+  function archivedAreaIds(): Set<EntityId> {
+    return new Set(document.areas.filter((area) => area.archivedAt).map((area) => area.id));
+  }
+
+  function locationInArchivedArea(
+    location: ToDoLocation | ProjectLocation | HeadingLocation,
+  ): boolean {
+    const archived = archivedAreaIds();
+    if (!archived.size) return false;
+    if (location.kind === "area") return archived.has(location.areaId);
+    if (location.kind === "project") {
+      const project = document.projects.find((item) => item.id === location.projectId);
+      return project?.location.kind === "area" ? archived.has(project.location.areaId) : false;
+    }
+    if (location.kind === "heading") {
+      const heading = document.headings.find((item) => item.id === location.headingId);
+      return heading ? locationInArchivedArea(heading.location) : false;
+    }
+    return false;
+  }
+
   function occurrenceExists(template: RepeatingTemplate, scheduledDate: string): boolean {
     const collection = template.itemKind === "toDo" ? document.toDos : document.projects;
     return collection.some(
@@ -1056,6 +1080,7 @@ export function createWorkspace(
       return [];
     const previews: RepeatingPreview[] = [];
     for (const template of document.repeatingTemplates) {
+      if (locationInArchivedArea(template.location)) continue;
       const remaining = limit - previews.length;
       previews.push(
         ...repeatingPreviewDates(template, fromDate, throughDate, remaining).map((date) =>
@@ -1077,6 +1102,7 @@ export function createWorkspace(
     if (!isIsoDate(fromDate)) return [];
     const previews: RepeatingPreview[] = [];
     for (const template of document.repeatingTemplates) {
+      if (locationInArchivedArea(template.location)) continue;
       const [date] = repeatingPreviewDates(template, fromDate, null, 1);
       if (date) previews.push(repeatingPreview(template, date));
     }
@@ -1133,6 +1159,8 @@ export function createWorkspace(
       for (const tagId of area.tags)
         if (!document.tags.some((tag) => tag.id === tagId))
           errors.push(`Area “${area.id}” has an unknown Tag.`);
+      if (area.archivedAt && !isIsoDateTime(area.archivedAt))
+        errors.push(`Area “${area.id}” has an invalid archive date.`);
     }
     if (
       document.settings.defaultSpaceId &&
@@ -1423,15 +1451,26 @@ export function createWorkspace(
       };
       if (view.kind === "repeating") return [];
       if (view.kind === "deadlines") {
+        const archived = archivedAreaIds();
         return [...document.toDos, ...document.projects]
-          .filter(
-            (item) =>
-              item.outcome === "open" &&
-              !item.trashedAt &&
-              !item.logbookAt &&
-              item.deadline &&
-              matchesTagFilter(item),
-          )
+          .filter((item) => {
+            if (
+              !(
+                item.outcome === "open" &&
+                !item.trashedAt &&
+                !item.logbookAt &&
+                item.deadline &&
+                matchesTagFilter(item)
+              )
+            )
+              return false;
+            if (!archived.size) return true;
+            if ("checklist" in item) {
+              const areaId = locationOfToDo(item.id)?.areaId;
+              return !areaId || !archived.has(areaId);
+            }
+            return !(item.location.kind === "area" && archived.has(item.location.areaId));
+          })
           .sort(
             (left, right) =>
               left.deadline!.localeCompare(right.deadline!) || left.order - right.order,
@@ -1464,12 +1503,20 @@ export function createWorkspace(
       return document.toDos
         .filter((toDo) => {
           if (!matchesTagFilter(toDo)) return false;
-          const parentProjectId = locationOfToDo(toDo.id)?.projectId;
+          const location = locationOfToDo(toDo.id);
+          const parentProjectId = location?.projectId;
           const parentProject = parentProjectId
             ? document.projects.find((project) => project.id === parentProjectId)
             : null;
           if (parentProject?.trashedAt || parentProject?.logbookAt) return false;
           if (toDo.trashedAt || toDo.logbookAt) return false;
+          if (location?.areaId && archivedAreaIds().has(location.areaId)) {
+            const browsedDirectly =
+              (view.kind === "area" && view.id === location.areaId) ||
+              (view.kind === "project" && view.id === location.projectId) ||
+              (view.kind === "heading" && view.id === location.headingId);
+            if (!browsedDirectly) return false;
+          }
           if (view.kind === "today")
             return toDo.schedule.kind === "scheduled" && toDo.schedule.date <= view.date;
           if (view.kind === "thisEvening")
@@ -1488,7 +1535,6 @@ export function createWorkspace(
             view.kind === "project" ||
             view.kind === "heading"
           ) {
-            const location = locationOfToDo(toDo.id);
             if (!location) return false;
             if (view.kind === "space") return location.spaceId === view.id;
             if (view.kind === "area") return location.areaId === view.id;
@@ -1907,6 +1953,7 @@ export function createWorkspace(
         let generated = 0;
         for (const template of document.repeatingTemplates) {
           if (template.state !== "active") continue;
+          if (locationInArchivedArea(template.location)) continue;
           if (!patternIsValid(template.pattern) || !isIsoDate(template.nextDate))
             return fail([`Repeating Template “${template.title}” has a damaged rule.`]);
           for (
@@ -2246,6 +2293,7 @@ export function createWorkspace(
           spaceId: change.spaceId,
           color: change.color ?? "#808080",
           tags,
+          archivedAt: null,
           order: document.areas.length,
         };
         document.areas.push(area);
@@ -2281,6 +2329,30 @@ export function createWorkspace(
           "area-updated",
           [{ kind: "area", id: area.id }],
           `Undo changes to “${area.title}”`,
+        );
+      }
+      if (change.type === "archiveArea") {
+        const area = document.areas.find((item) => item.id === change.id);
+        if (!area) return failAs("not-found", ["The Area no longer exists."]);
+        if (area.archivedAt) return fail(["This Area is already archived."]);
+        area.archivedAt = dependencies.now();
+        return finishChange(
+          previous,
+          "area-archived",
+          [{ kind: "area", id: area.id }],
+          `Undo archiving “${area.title}”`,
+        );
+      }
+      if (change.type === "restoreArea") {
+        const area = document.areas.find((item) => item.id === change.id);
+        if (!area) return failAs("not-found", ["The Area no longer exists."]);
+        if (!area.archivedAt) return fail(["This Area is not archived."]);
+        area.archivedAt = null;
+        return finishChange(
+          previous,
+          "area-restored",
+          [{ kind: "area", id: area.id }],
+          `Undo restoring “${area.title}”`,
         );
       }
       if (change.type === "reorderAreas") {

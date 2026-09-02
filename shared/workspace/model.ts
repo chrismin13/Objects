@@ -83,6 +83,7 @@ export type Area = {
   spaceId: EntityId;
   color: string;
   tags: EntityId[];
+  archivedAt: IsoDateTime | null;
   order: number;
 };
 

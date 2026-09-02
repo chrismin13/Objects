@@ -170,6 +170,7 @@ function fromSyncTree(tree: JsonObject, sync: WorkspaceDocument["sync"]): Worksp
   const document = cloneJsonValue(tree) as unknown as WorkspaceDocument;
   document.spaces = values<Space>(document.spaces).sort(byOrder);
   document.areas = values<Area>(document.areas).sort(byOrder);
+  for (const area of document.areas) area.archivedAt ??= null;
   document.projects = values<Project>(document.projects).sort(byOrder);
   document.headings = values<Heading>(document.headings).sort(byOrder);
   document.tags = values<Tag>(document.tags).sort(byOrder);

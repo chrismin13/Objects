@@ -577,6 +577,54 @@ test("a restored backup replaces the complete Workspace through the interface br
   assert.equal(next.document.toDos[0].title, "Restored item");
 });
 
+test("area archive state crosses the interface seam both ways", () => {
+  const workspace = workspaceFixture();
+  workspace.change({ type: "createArea", title: "Studio", spaceId: "space-personal" });
+  const areaId = workspace.read().areas[0].id;
+
+  const before = workspace.read();
+  assert.equal(workspaceDocumentToInterfaceState(before).areas[0]?.archived, false);
+
+  const archived = applyInterfaceChangeSetToWorkspace(
+    before,
+    {
+      mutationId: "mutation-archive-area",
+      entities: { areas: [{ id: areaId, patch: { archived: true } }] },
+    },
+    { now: () => NOW, createId: (kind) => `bridge-${kind}` },
+  );
+  assert.equal(archived.ok, true);
+  if (!archived.ok) return;
+  assert.equal(archived.document.areas.find((area) => area.id === areaId)?.archivedAt, NOW);
+  assert.equal(workspaceDocumentToInterfaceState(archived.document).areas[0]?.archived, true);
+
+  // An unrelated edit later keeps the original archive date.
+  const renamed = applyInterfaceChangeSetToWorkspace(
+    archived.document,
+    {
+      mutationId: "mutation-rename-archived-area",
+      entities: { areas: [{ id: areaId, patch: { title: "Studio Annex" } }] },
+    },
+    { now: () => "2026-08-02T09:00:00.000Z", createId: (kind) => `bridge-${kind}` },
+  );
+  assert.equal(renamed.ok, true);
+  if (!renamed.ok) return;
+  assert.equal(renamed.document.areas.find((area) => area.id === areaId)?.archivedAt, NOW);
+
+  const restored = applyInterfaceChangeSetToWorkspace(
+    renamed.document,
+    {
+      mutationId: "mutation-restore-area",
+      entities: { areas: [{ id: areaId, patch: { archived: false } }] },
+    },
+    { now: () => NOW, createId: (kind) => `bridge-${kind}` },
+  );
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.document.areas.find((area) => area.id === areaId)?.archivedAt, null);
+  assert.equal(workspaceDocumentToInterfaceState(restored.document).areas[0]?.archived, false);
+});
+
 test("published Workspace links open the matching restored interface target", () => {
   const workspace = workspaceFixture();
   workspace.change({ type: "createArea", title: "Studio", spaceId: "space-personal" });

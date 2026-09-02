@@ -305,6 +305,7 @@ export function parsePortableBackup(
     }
     if (!Array.isArray(source.captureReceipts)) source.captureReceipts = [];
     const document = source as unknown as WorkspaceDocument;
+    for (const area of document.areas) area.archivedAt ??= null;
     document.sync = { revision: 0, lastMutationId: null, updatedAt: dependencies.now() };
     report.imported = {
       spaces: document.spaces.length,
@@ -414,6 +415,7 @@ export function parsePortableBackup(
       title,
       spaceId,
       color: optionalText(item.color) ?? "#5b7cfa",
+      archivedAt: null,
       tags: tagIds(item.tags),
       order: numberOr(item.order, areas.length),
     });

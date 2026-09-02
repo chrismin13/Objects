@@ -362,7 +362,7 @@ export function NewListDialog({
   const [areaId, setAreaId] = useState(defaults.areaId || "");
   const [title, setTitle] = useState(defaults.title || "");
   const visibleAreas = useMemo(
-    () => areas.filter((area) => area.spaceId === spaceId),
+    () => areas.filter((area) => area.spaceId === spaceId && !area.archived),
     [areas, spaceId],
   );
   useWebAwesomeOverlay(dialog, onClose);
@@ -679,7 +679,11 @@ export function ProjectDialog({
           >
             <WaOption value="">No area</WaOption>
             {areas
-              .filter((area) => !draft.spaceId || area.spaceId === draft.spaceId)
+              .filter(
+                (area) =>
+                  (!draft.spaceId || area.spaceId === draft.spaceId) &&
+                  (!area.archived || area.id === draft.areaId),
+              )
               .map((area) => (
                 <WaOption key={area.id} value={area.id}>
                   {area.title}
@@ -825,7 +829,7 @@ export function AreaDialog({
   archivedHeadings: Heading[];
   onClose(): void;
   onSave(draft: Area): void;
-  onAction(action: "new-heading" | "remove"): void;
+  onAction(action: "new-heading" | "archive" | "restore" | "remove"): void;
   onRestoreHeading(id: string): void;
 }) {
   const dialog = useRef<OverlayElement | null>(null);
@@ -888,10 +892,25 @@ export function AreaDialog({
           <WaButton size="s" appearance="plain" onClick={() => onAction("new-heading")}>
             New heading
           </WaButton>
+          {area.archived ? (
+            <WaButton size="s" appearance="plain" onClick={() => onAction("restore")}>
+              Restore area
+            </WaButton>
+          ) : (
+            <WaButton size="s" appearance="plain" onClick={() => onAction("archive")}>
+              Archive area
+            </WaButton>
+          )}
           <WaButton size="s" appearance="plain" variant="danger" onClick={() => onAction("remove")}>
             Remove area
           </WaButton>
         </div>
+        {area.archived && (
+          <p class="entity-dialog-note">
+            This area is archived. Its projects and to-dos are hidden from active lists until you
+            restore it.
+          </p>
+        )}
       </div>
       <div slot="footer" class="entity-dialog-actions">
         <WaButton

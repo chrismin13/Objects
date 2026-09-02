@@ -587,6 +587,135 @@ test("permanent Project deletion requires confirmation and removes its complete 
   );
 });
 
+test("Areas archive and restore without changing their contents", () => {
+  const workspace = setup();
+  const areaId = changedId(
+    workspace.change({ type: "createArea", title: "Home", spaceId: "space-personal" }),
+    "area",
+  );
+  const projectId = changedId(
+    workspace.change({
+      type: "createProject",
+      title: "Renovate",
+      location: { kind: "area", areaId },
+    }),
+    "project",
+  );
+  const headingId = changedId(
+    workspace.change({ type: "createHeading", title: "Prep", location: { kind: "area", areaId } }),
+    "heading",
+  );
+  const directId = changedId(
+    workspace.change({
+      type: "createToDo",
+      title: "Direct",
+      location: { kind: "area", areaId },
+    }),
+    "toDo",
+  );
+  const headingToDoId = changedId(
+    workspace.change({
+      type: "createToDo",
+      title: "Under heading",
+      location: { kind: "heading", headingId },
+    }),
+    "toDo",
+  );
+  const projectToDoId = changedId(
+    workspace.change({
+      type: "createToDo",
+      title: "In project",
+      location: { kind: "project", projectId },
+    }),
+    "toDo",
+  );
+
+  assert.equal(workspace.change({ type: "archiveArea", id: areaId }).status, "changed");
+  assert.equal(workspace.read().areas.find((area) => area.id === areaId)?.archivedAt, NOW);
+  // Everything stays exactly where it was.
+  assert.equal(workspace.read().projects[0]?.location.kind, "area");
+  assert.equal(workspace.read().headings[0]?.location.kind, "area");
+  assert.deepEqual(storedToDo(workspace, directId).location, { kind: "area", areaId });
+  assert.deepEqual(storedToDo(workspace, headingToDoId).location, {
+    kind: "heading",
+    headingId,
+  });
+  assert.deepEqual(storedToDo(workspace, projectToDoId).location, { kind: "project", projectId });
+
+  assert.equal(workspace.change({ type: "archiveArea", id: areaId }).outcome, "validation-failed");
+
+  assert.equal(workspace.change({ type: "restoreArea", id: areaId }).status, "changed");
+  assert.equal(workspace.read().areas.find((area) => area.id === areaId)?.archivedAt, null);
+  assert.equal(workspace.change({ type: "restoreArea", id: areaId }).outcome, "validation-failed");
+});
+
+test("archived Areas hide their contents from agenda views and repeating generation", () => {
+  const workspace = setup();
+  const areaId = changedId(
+    workspace.change({ type: "createArea", title: "Home", spaceId: "space-personal" }),
+    "area",
+  );
+  const scheduledId = changedId(
+    workspace.change({
+      type: "createToDo",
+      title: "Water plants",
+      location: { kind: "area", areaId },
+      schedule: { kind: "scheduled", date: "2026-07-19", evening: false },
+    }),
+    "toDo",
+  );
+  const projectId = changedId(
+    workspace.change({
+      type: "createProject",
+      title: "Renovate",
+      location: { kind: "area", areaId },
+      deadline: "2026-07-25",
+    }),
+    "project",
+  );
+  workspace.change({
+    type: "createRepeatingTemplate",
+    template: {
+      itemKind: "toDo",
+      title: "Mist ferns",
+      location: { kind: "area", areaId },
+      pattern: { frequency: "daily", interval: 1, weekdays: [] },
+      mode: "on-schedule",
+      firstDate: "2026-07-19",
+    },
+  });
+
+  const today = { kind: "today", date: "2026-07-19" } as const;
+  const deadlines = { kind: "deadlines", date: "2026-07-19" } as const;
+  assert.ok(workspace.view(today).some((item) => item.id === scheduledId));
+  assert.ok(workspace.view(deadlines).some((item) => item.id === projectId));
+  assert.ok(workspace.nextRepeatingPreviews("2026-07-19").length > 0);
+
+  workspace.change({ type: "archiveArea", id: areaId });
+  assert.ok(!workspace.view(today).some((item) => item.id === scheduledId));
+  assert.ok(!workspace.view(deadlines).some((item) => item.id === projectId));
+  assert.equal(workspace.nextRepeatingPreviews("2026-07-19").length, 0);
+  // The archived Area itself still shows its contents when browsed directly.
+  assert.ok(
+    workspace
+      .view({ kind: "area", id: areaId, date: "2026-07-19" })
+      .some((item) => item.id === scheduledId),
+  );
+  // Repeating generation is muted while archived.
+  assert.equal(
+    workspace.change({ type: "generateRepeatingOccurrences", throughDate: "2026-07-20" }).outcome,
+    "repeating-occurrences-current",
+  );
+  assert.equal(workspace.read().repeatingTemplates[0]?.nextDate, "2026-07-19");
+
+  workspace.change({ type: "restoreArea", id: areaId });
+  assert.ok(workspace.view(today).some((item) => item.id === scheduledId));
+  assert.equal(
+    workspace.change({ type: "generateRepeatingOccurrences", throughDate: "2026-07-20" }).outcome,
+    "repeating-occurrences-generated",
+  );
+});
+
 test("Headings duplicate with their to-dos and archive without changing their contents", () => {
   const workspace = setup();
   const projectId = changedId(

@@ -209,6 +209,7 @@ test("capture links keep shared text, URLs, Location, Tags, Schedule, Reminder, 
     spaceId: "space-work",
     color: "#5577dd",
     tags: [],
+    archivedAt: null,
     order: 0,
   });
   const workspace = createWorkspace(document, {

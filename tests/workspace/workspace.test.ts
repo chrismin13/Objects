@@ -62,6 +62,7 @@ test("derived Today results and inherited locations come from the Workspace", ()
     spaceId: "space-work",
     color: "#5b7cfa",
     tags: [],
+    archivedAt: null,
     order: 0,
   });
   document.projects.push({

@@ -155,6 +155,22 @@ export const featureStyles = `
 }
 .task-row.canceled .task-title { text-decoration-style: wavy; opacity: .66; }
 .archived-section { margin-top: 42px; opacity: .82; }
+.archived-area-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+.archived-area-notice svg { width: 18px; height: 18px; flex: none; }
+.archived-area-notice strong { display: block; color: var(--text); font-size: 13px; }
+.archived-area-notice p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; }
+.archived-area-card { opacity: .72; }
+.archived-area-card:hover { opacity: 1; }
 .archived-heading-header { border-top: 1px solid var(--border); }
 .archived-heading-header .section-meta { color: var(--green); }
 .heading-restore { min-height: 28px; padding: 4px 9px; font-size: 11px; }

@@ -433,6 +433,7 @@ test("Trash and every Location view are derived through Workspace", () => {
     spaceId: "space-work",
     color: "#5577dd",
     tags: [],
+    archivedAt: null,
     order: 0,
   });
   document.projects.push({

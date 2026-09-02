@@ -21,6 +21,7 @@ export type Area = {
   spaceId: string;
   color?: string;
   tags?: string[];
+  archived?: boolean;
   order?: number;
 };
 

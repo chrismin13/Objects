@@ -638,6 +638,7 @@ function normalizeState() {
     : [];
   ui.state.areas.forEach((area) => {
     area.spaceId ??= null;
+    area.archived ??= false;
   });
   ui.state.projects.forEach((project) => {
     const parentArea = areaById(project.areaId);
@@ -699,6 +700,7 @@ function normalizeState() {
   });
   ui.state.areas.forEach((area) => {
     area.tags ||= [];
+    area.archived ??= false;
   });
   const discoveredTags = [
     ...(ui.state.settings.tags || []),
@@ -945,7 +947,8 @@ function materializeRecurringTasks() {
   const today = localDay();
   let changed = false;
   const templates = ui.state.tasks.filter(
-    (task) => task.repeat && !task.repeat.paused && task.status === "open",
+    (task) =>
+      task.repeat && !task.repeat.paused && task.status === "open" && !isAreaArchived(task.areaId),
   );
   for (const template of templates) {
     let next = template.repeat.nextDate || template.scheduledFor || today;
@@ -984,7 +987,11 @@ function materializeRecurringProjects() {
   const today = localDay();
   let changed = false;
   for (const template of ui.state.projects.filter(
-    (project) => project.repeat && !project.repeat.paused && project.status === "open",
+    (project) =>
+      project.repeat &&
+      !project.repeat.paused &&
+      project.status === "open" &&
+      !isAreaArchived(project.areaId),
   )) {
     let next = template.repeat.nextDate || template.scheduledFor || today;
     let guard = 0;
@@ -1141,6 +1148,7 @@ function handleCaptureUrl() {
       "repeating",
       "allProjects",
       "loggedProjects",
+      "archive",
     ].includes(requestedView)
   )
     setView(requestedView);
@@ -1509,11 +1517,17 @@ function openContextMenu(target, x, y) {
   } else if (list?.dataset.listKind === "area") {
     kind = "area";
     id = list.dataset.id;
+    const area = areaById(id);
+    if (!area) return;
     items =
       menuButton("new-area-task", "New standalone to-do") +
       menuButton("new-area-project", "New project") +
       menuButton("new-area-heading", "New heading") +
       menuButton("edit-area", "Area options…") +
+      menuButton(
+        area.archived ? "restore-area" : "archive-area",
+        area.archived ? "Restore area" : "Archive area",
+      ) +
       menuButton("remove-area", "Remove area", true);
   }
   if (!items) return;
@@ -1620,6 +1634,8 @@ function handleContextMenuClick(event) {
   }
   if (kind === "area") {
     if (action === "edit-area") openAreaModal(id);
+    if (action === "archive-area") archiveArea(id);
+    if (action === "restore-area") restoreArea(id);
     if (action === "new-area-project") openNewListModal({ type: "project", areaId: id });
     if (action === "new-area-heading") {
       setView("area", id);
@@ -1915,7 +1931,12 @@ function headingsFor(type, id, includeArchived = false) {
   );
 }
 
-function projectAllowsTask(task) {
+function isAreaArchived(id) {
+  return Boolean(id && areaById(id)?.archived);
+}
+
+function projectAllowsTask(task, includeArchivedArea = false) {
+  if (!includeArchivedArea && isAreaArchived(task.areaId)) return false;
   const project = projectById(task.projectId);
   return (
     !project ||
@@ -2030,9 +2051,10 @@ function effectiveTags(task) {
 function effectiveProjectTags(project) {
   return [...new Set([...(areaById(project.areaId)?.tags || []), ...(project.tags || [])])];
 }
-function projectIsActive(project) {
+function projectIsActive(project, includeArchivedArea = false) {
   return (
     project &&
+    (includeArchivedArea || !isAreaArchived(project.areaId)) &&
     matchesActiveSpace(project) &&
     (project.status === "open" || isCompletedButVisible(project)) &&
     !project.repeat
@@ -2067,6 +2089,7 @@ function upcomingTaskEntries(today, taskFilter) {
         task.status === "open" &&
         task.repeat &&
         !task.repeat.paused &&
+        !isAreaArchived(task.areaId) &&
         task.repeat.nextDate > today &&
         !ui.state.tasks.some(
           (candidate) =>
@@ -2100,6 +2123,7 @@ function upcomingProjectEntries(today) {
         project.status === "open" &&
         project.repeat &&
         !project.repeat.paused &&
+        !isAreaArchived(project.areaId) &&
         project.repeat.nextDate > today &&
         !ui.state.projects.some(
           (candidate) =>
@@ -2199,6 +2223,8 @@ function renderSidebar() {
     ["logbook", "Logbook", "check"],
     ["trash", "Trash", "trash"],
   ];
+  if (ui.state.areas.some((area) => area.archived))
+    standard.push(["archive", "Archive", "archive"]);
   const standardHtml = standard
     .map(([type, label, iconName]) => {
       const count = ["inbox", "today"].includes(type) ? taskCount(type) : 0;
@@ -2209,7 +2235,7 @@ function renderSidebar() {
 
   const renderUserLists = (spaceId, title = "") => {
     const areas = ui.state.areas
-      .filter((area) => area.spaceId === spaceId)
+      .filter((area) => area.spaceId === spaceId && !area.archived)
       .sort((a, b) => a.order - b.order);
     const areasHtml = areas
       .map((area) => {
@@ -2262,11 +2288,11 @@ function renderSidebar() {
 
 function viewDefinition() {
   const today = localDay();
-  const taskFilter = (task) =>
+  const taskFilter = (task, includeArchivedArea = false) =>
     matchesActiveSpace(task) &&
     (task.status === "open" || isCompletedButVisible(task)) &&
     !task.repeat &&
-    projectAllowsTask(task);
+    projectAllowsTask(task, includeArchivedArea);
   const definitions = {
     inbox: {
       title: "Inbox",
@@ -2324,6 +2350,7 @@ function viewDefinition() {
       tasks: ui.state.tasks.filter(
         (t) =>
           matchesActiveSpace(t) &&
+          !isAreaArchived(t.areaId) &&
           (t.status === "open" || isCompletedButVisible(t)) &&
           !t.repeat &&
           t.bucket === "someday",
@@ -2373,8 +2400,20 @@ function viewDefinition() {
       icon: "repeat",
       eyebrow: "Templates",
       subtitle: "Routines that create fresh to-dos and projects on their schedule.",
-      tasks: ui.state.tasks.filter((t) => matchesActiveSpace(t) && t.repeat),
-      repeatingProjects: ui.state.projects.filter((p) => matchesActiveSpace(p) && p.repeat),
+      tasks: ui.state.tasks.filter(
+        (t) => matchesActiveSpace(t) && t.repeat && !isAreaArchived(t.areaId),
+      ),
+      repeatingProjects: ui.state.projects.filter(
+        (p) => matchesActiveSpace(p) && p.repeat && !isAreaArchived(p.areaId),
+      ),
+    },
+    archive: {
+      title: "Archive",
+      icon: "archive",
+      eyebrow: "Stored away",
+      subtitle:
+        "Areas you have archived. They are hidden from active lists, but their contents stay exactly where they were.",
+      tasks: [],
     },
   };
   if (definitions[ui.view.type]) return definitions[ui.view.type];
@@ -2424,14 +2463,18 @@ function viewDefinition() {
     if (!area) return definitions.today;
     return {
       title: area.title,
-      icon: "circle",
-      eyebrow: "Area",
-      subtitle: "An ongoing part of life, with projects and standalone to-dos.",
-      tasks: ui.state.tasks.filter((t) => t.areaId === area.id && !t.projectId && taskFilter(t)),
+      icon: area.archived ? "archive" : "circle",
+      eyebrow: area.archived ? "Archived Area" : "Area",
+      subtitle: area.archived
+        ? "Stored away with all its contents. Restore it to bring it back into active lists."
+        : "An ongoing part of life, with projects and standalone to-dos.",
+      tasks: ui.state.tasks.filter(
+        (t) => t.areaId === area.id && !t.projectId && taskFilter(t, true),
+      ),
       projects: ui.state.projects.filter(
         (project) =>
           project.areaId === area.id &&
-          projectIsActive(project) &&
+          projectIsActive(project, true) &&
           project.bucket !== "someday" &&
           (!project.scheduledFor || project.scheduledFor <= today),
       ),
@@ -2500,7 +2543,7 @@ function renderContent() {
       return (a.repeat?.nextDate || "").localeCompare(b.repeat?.nextDate || "");
     return a.order - b.order;
   });
-  const headerActions = `${ui.view.type === "today" ? `<button class="icon-button" data-action="toggle-group" aria-label="Group Today by list" title="Group Today by list">${icon("layers")}</button>` : ""}${ui.view.type === "trash" && (view.tasks.length || view.projects.length) ? `<button class="button" data-action="empty-trash">Empty Trash</button>` : ""}${ui.view.type === "project" ? `${view.project?.status === "open" && !view.project?.repeat?.stopped ? `<button class="icon-button" data-action="new-heading" aria-label="New heading" title="New heading">${icon("heading")}</button>` : ""}<button class="icon-button" data-action="project-menu" aria-label="Project options" title="Project options">${icon("more")}</button>` : ""}${ui.view.type === "area" ? `<button class="icon-button" data-action="new-heading" aria-label="New heading" title="New heading">${icon("heading")}</button><button class="icon-button" data-action="area-menu" aria-label="Area options" title="Area options">${icon("more")}</button>` : ""}`;
+  const headerActions = `${ui.view.type === "today" ? `<button class="icon-button" data-action="toggle-group" aria-label="Group Today by list" title="Group Today by list">${icon("layers")}</button>` : ""}${ui.view.type === "trash" && (view.tasks.length || view.projects.length) ? `<button class="button" data-action="empty-trash">Empty Trash</button>` : ""}${ui.view.type === "project" ? `${view.project?.status === "open" && !view.project?.repeat?.stopped ? `<button class="icon-button" data-action="new-heading" aria-label="New heading" title="New heading">${icon("heading")}</button>` : ""}<button class="icon-button" data-action="project-menu" aria-label="Project options" title="Project options">${icon("more")}</button>` : ""}${ui.view.type === "area" ? `${view.area?.archived ? `<button class="button" data-action="restore-area">Restore area</button>` : `<button class="icon-button" data-action="new-heading" aria-label="New heading" title="New heading">${icon("heading")}</button>`}<button class="icon-button" data-action="area-menu" aria-label="Area options" title="Area options">${icon("more")}</button>` : ""}`;
   const deadline = view.deadline
     ? ` · Deadline ${formatDate(view.deadline, { month: "short", day: "numeric" })}`
     : "";
@@ -2516,9 +2559,16 @@ function renderContent() {
     ["today", "upcoming", "tomorrow"].includes(ui.view.type) && ui.state.settings.showCalendar
       ? renderCalendarEvents(ui.view.type)
       : "";
-  const projectSection = visibleProjects.length
-    ? `<section class="section"><div class="section-header"><h2>Projects</h2></div>${renderProjectCards(visibleProjects)}</section>`
-    : "";
+  const projectSection =
+    ui.view.type === "archive"
+      ? renderArchivedAreas()
+      : visibleProjects.length
+        ? `<section class="section"><div class="section-header"><h2>Projects</h2></div>${renderProjectCards(visibleProjects)}</section>`
+        : "";
+  const archivedAreaNotice =
+    ui.view.type === "area" && view.area?.archived
+      ? `<div class="archived-area-notice">${icon("archive")}<div><strong>This area is archived.</strong><p>Its projects and to-dos are hidden from active lists until you restore it.</p></div></div>`
+      : "";
   const sectionList = sections.some(
     (section) => section.tasks.length || section.heading || section.agenda,
   )
@@ -2535,6 +2585,7 @@ function renderContent() {
       <div class="view-title-row">${icon(view.icon, "view-icon")}<h1>${esc(view.title)}</h1><div class="header-actions">${headerActions}</div></div>
       <p class="view-subtitle">${esc(view.subtitle)}</p>
       ${progress !== null ? `<div class="progress-line" aria-label="Project ${progress}% complete"><span style="width:${progress}%"></span></div>` : ""}
+      ${archivedAreaNotice}
       ${tags.length && ["project", "area"].includes(ui.view.type) ? `<div class="filter-bar" aria-label="Filter by tags"><button class="chip ${!ui.activeTags.size ? "active" : ""}" data-filter-tag="">All</button>${tags.map((tag) => `<button class="chip ${ui.activeTags.has(tag) ? "active" : ""}" data-filter-tag="${esc(tag)}" aria-pressed="${ui.activeTags.has(tag)}">${esc(tag)}</button>`).join("")}</div>` : ""}
     </header>
     ${calendar}
@@ -2668,6 +2719,37 @@ function renderProjectCards(projects) {
       return `<button class="project-card" data-project-card="${project.id}"><h2>${esc(project.title)}</h2><p>${ui.activeSpaceId === "all" ? `${esc(spaceLabel(project.spaceId))} · ` : ""}${project.agendaDay ? `${esc(relativeDateLabel(project.agendaDay))} · ` : ""}${repeatMeta}${project.deadline ? `Deadline ${esc(deadlineLabel(project.deadline))} · ` : ""}${esc(isTrashed(project) ? "In Trash" : project.status === "canceled" ? "Canceled" : areaById(project.areaId)?.title || "Project")} · ${projectProgress(project.id)}% complete</p></button>`;
     })
     .join("")}</div>`;
+}
+
+function renderArchivedAreas() {
+  const archived = ui.state.areas
+    .filter((area) => area.archived && matchesActiveSpace(area))
+    .sort(
+      (left, right) =>
+        spaceLabel(left.spaceId).localeCompare(spaceLabel(right.spaceId)) ||
+        (left.order ?? 0) - (right.order ?? 0),
+    );
+  if (!archived.length) return "";
+  const cards = archived
+    .map((area) => {
+      const projectCount = ui.state.projects.filter(
+        (project) =>
+          project.areaId === area.id && !isTrashed(project) && !project.workspaceTemplate,
+      ).length;
+      const toDoCount = ui.state.tasks.filter(
+        (task) => task.areaId === area.id && !isTrashed(task) && !task.workspaceTemplateId,
+      ).length;
+      const meta = [
+        ui.activeSpaceId === "all" ? spaceLabel(area.spaceId) : null,
+        projectCount ? `${projectCount} project${projectCount === 1 ? "" : "s"}` : null,
+        `${toDoCount} to-do${toDoCount === 1 ? "" : "s"}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<button class="project-card archived-area-card" data-archived-area="${area.id}"><h2>${esc(area.title)}</h2><p>${esc(meta)}</p></button>`;
+    })
+    .join("");
+  return `<section class="section"><div class="section-header"><h2>Archived areas</h2></div><div class="project-card-list">${cards}</div></section>`;
 }
 
 function buildSections(tasks) {
@@ -3163,13 +3245,20 @@ function openBulkTagsModal(tasks) {
 
 function canQuickAdd() {
   return (
-    !["logbook", "trash", "upcoming", "repeating", "allProjects", "loggedProjects"].includes(
-      ui.view.type,
-    ) &&
+    ![
+      "logbook",
+      "trash",
+      "upcoming",
+      "repeating",
+      "allProjects",
+      "loggedProjects",
+      "archive",
+    ].includes(ui.view.type) &&
     !(
       ui.view.type === "project" &&
       (projectById(ui.view.id)?.status !== "open" || projectById(ui.view.id)?.repeat?.stopped)
-    )
+    ) &&
+    !(ui.view.type === "area" && areaById(ui.view.id)?.archived)
   );
 }
 function renderQuickAdd(key, label = "this list") {
@@ -3270,6 +3359,10 @@ function renderEmpty(view) {
     ],
     logbook: ["Progress starts here", "Completed to-dos will collect here over time."],
     trash: ["Nothing discarded", "Deleted to-dos will wait here until you restore them."],
+    archive: [
+      "Nothing archived",
+      "Archive an area from its options and it will wait here, hidden from active lists.",
+    ],
   };
   const [title, text] = messages[ui.view.type] || [
     "A quiet list",
@@ -3375,6 +3468,7 @@ function handleContentClick(event) {
   if (action === "new-heading") openHeadingModal();
   if (action === "project-menu") openProjectModal(ui.view.id);
   if (action === "area-menu") openAreaModal(ui.view.id);
+  if (action === "restore-area" && ui.view.type === "area") restoreArea(ui.view.id);
   if (action === "heading-menu")
     openHeadingModal(event.target.closest("[data-heading-id]").dataset.headingId);
   if (action === "restore-heading") {
@@ -3405,6 +3499,8 @@ function handleContentClick(event) {
     if (ui.view.type === "repeating" && project?.repeat) openRepeatingProjectEditor(project);
     else setView("project", projectCard.dataset.projectCard);
   }
+  const archivedAreaCard = event.target.closest("[data-archived-area]");
+  if (archivedAreaCard) setView("area", archivedAreaCard.dataset.archivedArea);
   const sectionAdd = event.target.closest("[data-section-add]");
   if (sectionAdd) openQuickAdd(sectionAdd.closest(".section")?.querySelector(".quick-add-row"));
 }
@@ -4795,17 +4891,24 @@ function openMoveTaskModal(taskOrTasks) {
   const destinations = [
     { value: "inbox", label: "Inbox" },
     { value: "anytime", label: "No area or project (Anytime)" },
-    ...ui.state.areas.flatMap((area) => [
-      { value: `area:${area.id}`, label: `${spaceLabel(area.spaceId)} › ${area.title} (Area)` },
-      ...ui.state.headings
-        .filter((heading) => heading.areaId === area.id && !heading.projectId && !heading.archived)
-        .map((heading) => ({
-          value: `heading:${heading.id}`,
-          label: `${spaceLabel(area.spaceId)} › ${area.title} › ${heading.title}`,
-        })),
-    ]),
+    ...ui.state.areas
+      .filter((area) => !area.archived)
+      .flatMap((area) => [
+        { value: `area:${area.id}`, label: `${spaceLabel(area.spaceId)} › ${area.title} (Area)` },
+        ...ui.state.headings
+          .filter(
+            (heading) => heading.areaId === area.id && !heading.projectId && !heading.archived,
+          )
+          .map((heading) => ({
+            value: `heading:${heading.id}`,
+            label: `${spaceLabel(area.spaceId)} › ${area.title} › ${heading.title}`,
+          })),
+      ]),
     ...ui.state.projects
-      .filter((project) => project.status === "open" && !project.repeat)
+      .filter(
+        (project) =>
+          project.status === "open" && !project.repeat && !isAreaArchived(project.areaId),
+      )
       .flatMap((project) => [
         {
           value: `project:${project.id}`,
@@ -4943,6 +5046,7 @@ function searchItems(query, searchEverything = false) {
     ["someday", "Someday", "archive"],
     ["logbook", "Logbook", "check"],
     ["trash", "Trash", "trash"],
+    ...(ui.state.areas.some((area) => area.archived) ? [["archive", "Archive", "archive"]] : []),
   ].map(([type, title, iconName]) => ({ kind: "view", type, title, meta: "", icon: iconName }));
   const special = [
     ["tomorrow", "Tomorrow", "calendar"],
@@ -4969,12 +5073,16 @@ function searchItems(query, searchEverything = false) {
     type: "area",
     id: area.id,
     title: area.title,
-    meta: `${spaceLabel(area.spaceId)} · Area`,
-    icon: "circle",
+    meta: `${spaceLabel(area.spaceId)} · ${area.archived ? "Archived Area" : "Area"}`,
+    icon: area.archived ? "archive" : "circle",
   }));
   const projects = ui.state.projects
     .filter(
-      (p) => !p.workspaceTemplate && !p.repeat && (p.status === "open" || isCompletedButVisible(p)),
+      (p) =>
+        !p.workspaceTemplate &&
+        !p.repeat &&
+        (p.status === "open" || isCompletedButVisible(p)) &&
+        !isAreaArchived(p.areaId),
     )
     .map((p) => ({
       kind: "view",
@@ -4995,7 +5103,12 @@ function searchItems(query, searchEverything = false) {
       icon: "repeat",
     }));
   const headings = ui.state.headings
-    .filter((h) => !h.archived && !h.workspaceTemplateId)
+    .filter(
+      (h) =>
+        !h.archived &&
+        !h.workspaceTemplateId &&
+        !isAreaArchived(h.areaId ?? projectById(h.projectId)?.areaId),
+    )
     .map((heading) => {
       const parent = projectById(heading.projectId) || areaById(heading.areaId);
       return {
@@ -5017,12 +5130,15 @@ function searchItems(query, searchEverything = false) {
   ].map((tag) => ({ kind: "view", type: "tag", id: tag, title: tag, meta: "Tag", icon: "tag" }));
   const taskSource = searchEverything
     ? ui.state.tasks
-    : ui.state.tasks.filter((task) => task.status === "open" || isCompletedButVisible(task));
+    : ui.state.tasks.filter(
+        (task) =>
+          (task.status === "open" || isCompletedButVisible(task)) && !isAreaArchived(task.areaId),
+      );
   const tasks = taskSource.map((task) => ({
     kind: "task",
     id: task.id,
     title: task.title,
-    meta: `${spaceLabel(itemSpaceId(task))} · ${task.repeat ? "Repeating template" : isLogged(task) ? "Logbook" : projectById(task.projectId)?.title || areaById(task.areaId)?.title || "To-do"}`,
+    meta: `${spaceLabel(itemSpaceId(task))} · ${isAreaArchived(task.areaId) ? "Archived · " : ""}${task.repeat ? "Repeating template" : isLogged(task) ? "Logbook" : projectById(task.projectId)?.title || areaById(task.areaId)?.title || "To-do"}`,
     icon: task.repeat ? "repeat" : "circle",
     searchText: searchEverything
       ? `${task.title} ${task.notes || ""} ${effectiveTags(task).join(" ")} ${(task.checklist || []).map((i) => i.title).join(" ")}`
@@ -5157,12 +5273,19 @@ function openHeadingModal(headingId = null) {
       ? `area:${heading.areaId}`
       : `${ui.view.type}:${ui.view.id}`;
   const normalParentOptions = [
-    ...ui.state.areas.map((area) => ({
-      value: `area:${area.id}`,
-      label: `${spaceLabel(area.spaceId)} › ${area.title} (Area)`,
-    })),
+    ...ui.state.areas
+      .filter((area) => !area.archived || heading?.areaId === area.id)
+      .map((area) => ({
+        value: `area:${area.id}`,
+        label: `${spaceLabel(area.spaceId)} › ${area.title} (Area)`,
+      })),
     ...ui.state.projects
-      .filter((project) => project.status === "open" && !project.repeat)
+      .filter(
+        (project) =>
+          project.status === "open" &&
+          !project.repeat &&
+          (!isAreaArchived(project.areaId) || heading?.projectId === project.id),
+      )
       .map((project) => ({
         value: `project:${project.id}`,
         label: `${spaceLabel(project.spaceId)} › ${project.title} (Project)`,
@@ -5705,6 +5828,31 @@ function duplicateProject(project) {
   showToast("Project duplicated");
 }
 
+function archiveArea(areaId) {
+  const area = areaById(areaId);
+  if (!area || area.archived) return;
+  confirmAction(
+    `Archive “${area.title}”?`,
+    "The area, its projects, and its to-dos will be hidden from active lists. Nothing is deleted — you can restore it anytime from Archive.",
+    "Archive area",
+    () => {
+      area.archived = true;
+      scheduleSave();
+      render();
+      showToast(`“${area.title}” archived`, "Restore", () => restoreArea(areaId));
+    },
+  );
+}
+
+function restoreArea(areaId) {
+  const area = areaById(areaId);
+  if (!area || !area.archived) return;
+  area.archived = false;
+  scheduleSave();
+  render();
+  showToast(`“${area.title}” restored`);
+}
+
 function removeArea(areaId) {
   const area = areaById(areaId);
   if (!area) return;
@@ -5783,7 +5931,9 @@ function openAreaModalPreact(areaId) {
         if (action === "new-heading") {
           setView("area", area.id);
           openHeadingModal();
-        } else removeArea(area.id);
+        } else if (action === "archive") archiveArea(area.id);
+        else if (action === "restore") restoreArea(area.id);
+        else removeArea(area.id);
       },
     }),
     $("#modal-root"),

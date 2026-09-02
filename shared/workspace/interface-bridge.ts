@@ -575,10 +575,14 @@ export function workspaceDocumentToInterfaceState(
       spaceSchedule: { rules: clone(document.settings.launchRules) },
     },
     spaces: clone(document.spaces) as InterfaceEntity[],
-    areas: document.areas.map((area) => ({
-      ...clone(area),
-      tags: tagTitles(area.tags, tagById),
-    })) as InterfaceEntity[],
+    areas: document.areas.map((area) => {
+      const { archivedAt, ...rest } = clone(area);
+      return {
+        ...rest,
+        archived: Boolean(archivedAt),
+        tags: tagTitles(area.tags, tagById),
+      } as InterfaceEntity;
+    }),
     projects: [...projects, ...templates.projects],
     headings: [...headings, ...templates.headings],
     calendarEvents: clone(document.calendarEvents) as InterfaceEntity[],
@@ -799,6 +803,10 @@ function documentFromInterfaceState(
             title: item.title.trim(),
             spaceId,
             color: stringValue(item.color, "#5b7cfa"),
+            archivedAt: item.archived
+              ? (previous.areas.find((area) => area.id === item.id)?.archivedAt ??
+                dependencies.now())
+              : null,
             tags: tagData.idsFor(item.tags),
             order: numberValue(item.order, order),
           },
@@ -1470,6 +1478,13 @@ function createTagsAndOrganization(
           { area: [area.id] },
         ),
       );
+      if (area.archivedAt)
+        errors.push(
+          ...applyDirectWorkspaceChange(workspace, queues, {
+            type: "archiveArea",
+            id: area.id,
+          }),
+        );
       current = workspace.read();
     }
   }
@@ -1872,6 +1887,21 @@ function updateEntities(
           type: "updateArea",
           id: desired.id,
           changes,
+        }),
+      );
+    const latest = workspace.read().areas.find((item) => item.id === desired.id);
+    if (desired.archivedAt && !latest?.archivedAt)
+      errors.push(
+        ...applyDirectWorkspaceChange(workspace, queues, {
+          type: "archiveArea",
+          id: desired.id,
+        }),
+      );
+    if (!desired.archivedAt && latest?.archivedAt)
+      errors.push(
+        ...applyDirectWorkspaceChange(workspace, queues, {
+          type: "restoreArea",
+          id: desired.id,
         }),
       );
   }
