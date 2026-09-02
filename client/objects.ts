@@ -2223,8 +2223,8 @@ function renderSidebar() {
     ["anytime", "Anytime", "layers"],
     ["someday", "Someday", "archive"],
     ["logbook", "Logbook", "check"],
-    ["trash", "Trash", "trash"],
     ["archive", "Archive", "archived"],
+    ["trash", "Trash", "trash"],
   ];
   const standardHtml = standard
     .map(([type, label, iconName]) => {
@@ -5046,8 +5046,8 @@ function searchItems(query, searchEverything = false) {
     ["anytime", "Anytime", "layers"],
     ["someday", "Someday", "archive"],
     ["logbook", "Logbook", "check"],
-    ["trash", "Trash", "trash"],
     ["archive", "Archive", "archived"],
+    ["trash", "Trash", "trash"],
   ].map(([type, title, iconName]) => ({ kind: "view", type, title, meta: "", icon: iconName }));
   const special = [
     ["tomorrow", "Tomorrow", "calendar"],
