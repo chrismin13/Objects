@@ -83,7 +83,7 @@ export const entityDialogStyles = `
 .spaces-rule-card .entity-weekdays { flex-wrap: nowrap; gap: 4px; }
 .spaces-rule-card .entity-weekdays button { width: 30px; height: 30px; }
 .entity-confirm-copy,
-.entity-danger-copy { padding: var(--space-3); border-radius: var(--radius-control); background: color-mix(in srgb, var(--red) 8%, var(--surface)); color: var(--muted); font-size: 12px; line-height: 1.5; }
+.entity-danger-copy { padding: var(--space-3); border-radius: var(--radius-control); background: color-mix(in srgb, var(--red) 8%, var(--surface)); color: var(--muted); font-size: 13px; line-height: 1.55; }
 .entity-confirm-copy { background: var(--surface-soft); }
 
 @media (max-width: 520px) {

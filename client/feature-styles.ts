@@ -159,7 +159,7 @@ export const featureStyles = `
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 16px;
+  margin: var(--space-4) 0;
   padding: 11px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;

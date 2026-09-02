@@ -61,6 +61,8 @@ const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   layers: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
   archive: '<path d="M4 7v14h16V7M2 3h20v4H2zM9 11h6"/>',
+  archived:
+    '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="m9 15 3-3 3 3"/><path d="M12 12v9"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v6M14 11v6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
@@ -2222,9 +2224,8 @@ function renderSidebar() {
     ["someday", "Someday", "archive"],
     ["logbook", "Logbook", "check"],
     ["trash", "Trash", "trash"],
+    ["archive", "Archive", "archived"],
   ];
-  if (ui.state.areas.some((area) => area.archived))
-    standard.push(["archive", "Archive", "archive"]);
   const standardHtml = standard
     .map(([type, label, iconName]) => {
       const count = ["inbox", "today"].includes(type) ? taskCount(type) : 0;
@@ -2409,7 +2410,7 @@ function viewDefinition() {
     },
     archive: {
       title: "Archive",
-      icon: "archive",
+      icon: "archived",
       eyebrow: "Stored away",
       subtitle:
         "Areas you have archived. They are hidden from active lists, but their contents stay exactly where they were.",
@@ -2463,7 +2464,7 @@ function viewDefinition() {
     if (!area) return definitions.today;
     return {
       title: area.title,
-      icon: area.archived ? "archive" : "circle",
+      icon: area.archived ? "archived" : "circle",
       eyebrow: area.archived ? "Archived Area" : "Area",
       subtitle: area.archived
         ? "Stored away with all its contents. Restore it to bring it back into active lists."
@@ -2567,7 +2568,7 @@ function renderContent() {
         : "";
   const archivedAreaNotice =
     ui.view.type === "area" && view.area?.archived
-      ? `<div class="archived-area-notice">${icon("archive")}<div><strong>This area is archived.</strong><p>Its projects and to-dos are hidden from active lists until you restore it.</p></div></div>`
+      ? `<div class="archived-area-notice">${icon("archived")}<div><strong>This area is archived.</strong><p>Its projects and to-dos are hidden from active lists until you restore it.</p></div></div>`
       : "";
   const sectionList = sections.some(
     (section) => section.tasks.length || section.heading || section.agenda,
@@ -5046,7 +5047,7 @@ function searchItems(query, searchEverything = false) {
     ["someday", "Someday", "archive"],
     ["logbook", "Logbook", "check"],
     ["trash", "Trash", "trash"],
-    ...(ui.state.areas.some((area) => area.archived) ? [["archive", "Archive", "archive"]] : []),
+    ["archive", "Archive", "archived"],
   ].map(([type, title, iconName]) => ({ kind: "view", type, title, meta: "", icon: iconName }));
   const special = [
     ["tomorrow", "Tomorrow", "calendar"],
@@ -5074,7 +5075,7 @@ function searchItems(query, searchEverything = false) {
     id: area.id,
     title: area.title,
     meta: `${spaceLabel(area.spaceId)} · ${area.archived ? "Archived Area" : "Area"}`,
-    icon: area.archived ? "archive" : "circle",
+    icon: area.archived ? "archived" : "circle",
   }));
   const projects = ui.state.projects
     .filter(
