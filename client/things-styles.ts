@@ -313,8 +313,7 @@ body { font-size: 14px; }
   .task-title { font-size: 16px; }
   .task-notes-preview { font-size: 13px; }
   .task-meta { font-size: 12px; }
-  .section-add { display: none; }
-  .empty-state + .section .section-add { display: flex; color: var(--muted); opacity: .9; }
+  .section-add { color: var(--muted); opacity: .9; }
   .quick-add-row { min-height: 44px; padding: 6px 1px; border-bottom: 0; }
   .empty-state { display: block; padding: 54px 14px 30px; }
   .empty-state svg { width: 36px; height: 36px; margin-bottom: 12px; }
